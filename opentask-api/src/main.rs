@@ -6,10 +6,16 @@ pub mod models;
 pub mod routes;
 pub mod services;
 
-use axum::Extension;
+use axum::{
+    extract::Request,
+    http::{header, HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    Extension,
+};
 use std::net::SocketAddr;
 use std::time::Duration;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::config::Config;
@@ -76,14 +82,34 @@ async fn main() -> anyhow::Result<()> {
     // Meeting-to-task pipeline worker
     services::meeting_pipeline::spawn_worker(pool.clone(), config.clone(), realtime.clone());
 
-    // 6. Setup CORS
-    let cors = CorsLayer::new()
-        .allow_origin(tower_http::cors::AllowOrigin::mirror_request())
-        .allow_credentials(true)
-        .allow_methods(tower_http::cors::AllowMethods::mirror_request())
-        .allow_headers(tower_http::cors::AllowHeaders::mirror_request());
+    // Scheduled 7-day PostgreSQL backup worker (opentask-api/backup)
+    services::backup::spawn_backup_worker(config.clone());
 
-    // 6. Build Axum Router with HTTP Request/Response Logging
+    // 6. Setup strict CORS allowlist (Vercel, local Vite dev, Tauri desktop)
+    let mut allowed_origins: Vec<HeaderValue> = vec![
+        HeaderValue::from_static("https://open-task-five.vercel.app"),
+        HeaderValue::from_static("http://localhost:5173"),
+        HeaderValue::from_static("tauri://localhost"),
+        HeaderValue::from_static("http://tauri.localhost"),
+        HeaderValue::from_static("https://tauri.localhost"),
+    ];
+    if let Ok(extra) = std::env::var("CORS_ALLOWED_ORIGINS") {
+        for origin in extra.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            if let Ok(val) = HeaderValue::from_str(origin.trim_end_matches('/')) {
+                if !allowed_origins.contains(&val) {
+                    allowed_origins.push(val);
+                }
+            }
+        }
+    }
+
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(allowed_origins))
+        .allow_credentials(true)
+        .allow_methods(AllowMethods::mirror_request())
+        .allow_headers(AllowHeaders::mirror_request());
+
+    // 7. Build Axum Router with direct-browser-access guard & HTTP logging
     let app_state = AppState {
         pool: pool.clone(),
         config: config.clone(),
@@ -97,11 +123,12 @@ async fn main() -> anyhow::Result<()> {
         .on_failure(tower_http::trace::DefaultOnFailure::new().level(tracing::Level::ERROR));
 
     let app = routes::build_router(app_state)
+        .layer(middleware::from_fn(block_direct_browser_access))
         .layer(trace_layer)
         .layer(cors)
         .layer(Extension(pool));
 
-    // 7. Bind and Serve
+    // 8. Bind and Serve
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     tracing::info!("OpenTask Rust Tokio server listening on http://{}", addr);
 
@@ -109,4 +136,54 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+/// Block direct browser navigation to the reverse-proxied backend URL
+/// (e.g. `https://env-opentask.user.cloudjkt02.com/api/opentask/`),
+/// while allowing Vercel rewrites, Tauri desktop, XHR/fetch from allowed CORS origins,
+/// and server-to-server webhooks.
+async fn block_direct_browser_access(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let headers = req.headers();
+
+    let x_uri = headers
+        .get("x-uri")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let has_vercel_proxy = headers.contains_key("x-vercel-id")
+        || headers.contains_key("x-vercel-forwarded-for");
+
+    // Block direct root probes via the nginx /api/opentask/ prefix or cloudjkt02 host
+    if path == "/" && (x_uri.starts_with("/api/opentask") || (host.contains("cloudjkt02.com") && !has_vercel_proxy)) {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+
+    // Block direct browser tab navigation (Sec-Fetch-Mode: navigate / Sec-Fetch-Dest: document)
+    // except for OAuth redirect endpoints.
+    let sec_fetch_mode = headers
+        .get("sec-fetch-mode")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let sec_fetch_dest = headers
+        .get("sec-fetch-dest")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let is_oauth_redirect = path.starts_with("/auth/")
+        || path.starts_with("/api/auth/")
+        || path.starts_with("/github/")
+        || path.starts_with("/api/github/");
+
+    if (sec_fetch_mode.eq_ignore_ascii_case("navigate")
+        || sec_fetch_dest.eq_ignore_ascii_case("document"))
+        && !is_oauth_redirect
+    {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+
+    next.run(req).await
 }
