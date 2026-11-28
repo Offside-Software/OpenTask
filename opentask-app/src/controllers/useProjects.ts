@@ -24,6 +24,7 @@ export const useProjects = () => {
     const hasCache = !!getCached<Project[]>(`opentask_projects_${userId}`);
     return !hasCache;
   });
+  const [hasSynced, setHasSynced] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   // Sync cache if userId wasn't ready during initial state setup
@@ -52,6 +53,7 @@ export const useProjects = () => {
       setMemberships(mems);
       setCached(`opentask_projects_${userId}`, data);
       setCached(`opentask_memberships_${userId}`, mems);
+      setHasSynced(true);
       setError(null);
     } catch (err) {
       console.error(err);
@@ -144,6 +146,7 @@ export const useProjects = () => {
     leadProjects,
     collaboratingProjects,
     loading,
+    hasSynced,
     error,
     createProject,
     updateProject,

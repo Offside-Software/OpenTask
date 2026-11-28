@@ -12,7 +12,7 @@ import { TaskRedirectPage } from "./pages/TaskRedirectPage";
 import { NotFoundPage } from "./pages/NotFound";
 import { SettingsModal } from "./components/modals/SettingsModal";
 import { TelegramLinkPrompt } from "./components/notifications/TelegramLinkPrompt";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { ThemeProvider } from "./context/themeContext";
 import { FeedbackModal } from "./components/modals/FeedbackModal";
 import { MeetingUploadTray } from "./components/meetings/MeetingUploadTray";
@@ -72,13 +72,7 @@ function AppShell() {
 function ProjectDetailsPageWrapper() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const { tabs, openTab, updateTabName } = useProjectTabs();
-
-  useEffect(() => {
-    if (projectId) {
-      openTab({ id: projectId });
-    }
-  }, [projectId, openTab]);
+  const { tabs, openTab } = useProjectTabs();
 
   if (!projectId) {
     navigate('/workspaces', { replace: true });
@@ -101,7 +95,7 @@ function ProjectDetailsPageWrapper() {
           >
             <ProjectDetailsPage
               projectId={tab.id}
-              onProjectLoaded={(p) => updateTabName(tab.id, p.name)}
+              onProjectLoaded={(p) => openTab({ id: tab.id, name: p.name }, false)}
             />
           </div>
         );

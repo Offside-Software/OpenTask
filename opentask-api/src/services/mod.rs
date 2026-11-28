@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod gemini;
 pub mod github;
 pub mod id_generator;

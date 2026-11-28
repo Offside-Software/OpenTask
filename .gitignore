@@ -38,3 +38,8 @@ lunaris
 *.pem
 .vercel
 .env*
+
+# Database backups
+backups/
+opentask-api/backup/*.sql
+opentask-api/backup/*.sql.tmp

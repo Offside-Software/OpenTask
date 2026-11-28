@@ -24,9 +24,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libssl3 \
     ffmpeg \
+    postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+RUN mkdir -p /app/backup
 
 COPY --from=builder /usr/src/opentask-api/target/release/opentask-api /app/opentask-api
 
