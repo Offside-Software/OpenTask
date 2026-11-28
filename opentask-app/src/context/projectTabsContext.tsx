@@ -24,7 +24,7 @@ const STORAGE_KEY = 'opentask:project:tabs';
 export const ProjectTabsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { projects } = useProjects();
+  const { projects, hasSynced } = useProjects();
 
   // Load persisted tabs or default to empty
   const [tabs, setTabs] = useState<ProjectTab[]>(() => {
@@ -57,22 +57,31 @@ export const ProjectTabsProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, [tabs]);
 
-  // When projects load or update, refresh tab names if they were fallbacks
+  // When projects finish syncing from the server, prune tabs the user is no longer
+  // a member of and refresh tab names from the latest project records.
   useEffect(() => {
-    if (!projects || projects.length === 0) return;
+    if (!hasSynced) return;
+    const validIds = new Set(projects.map(p => String(p.id)));
     setTabs(prevTabs => {
       let changed = false;
-      const nextTabs = prevTabs.map(tab => {
-        const match = projects.find(p => String(p.id) === String(tab.id));
+      const nextTabs: ProjectTab[] = [];
+      for (const tab of prevTabs) {
+        const idStr = String(tab.id);
+        if (!validIds.has(idStr)) {
+          changed = true;
+          continue;
+        }
+        const match = projects.find(p => String(p.id) === idStr);
         if (match && match.name && match.name !== tab.name) {
           changed = true;
-          return { ...tab, name: match.name };
+          nextTabs.push({ ...tab, name: match.name });
+        } else {
+          nextTabs.push(tab);
         }
-        return tab;
-      });
+      }
       return changed ? nextTabs : prevTabs;
     });
-  }, [projects]);
+  }, [projects, hasSynced]);
 
   // Open or activate a tab
   const openTab = useCallback(
@@ -109,12 +118,13 @@ export const ProjectTabsProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [projects, activeProjectId, navigate]
   );
 
-  // Sync route change: if URL points to a project, ensure it's in the tab bar
+  // Sync route change: only add to the sidebar tabs if the user is a member of the project
   useEffect(() => {
     if (activeProjectId) {
       const match = projects.find(p => String(p.id) === String(activeProjectId));
-      const defaultName = match?.name;
-      openTab({ id: activeProjectId, name: defaultName }, false);
+      if (match) {
+        openTab({ id: activeProjectId, name: match.name }, false);
+      }
     }
   }, [activeProjectId, projects, openTab]);
 

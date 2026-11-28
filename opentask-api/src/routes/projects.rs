@@ -190,10 +190,43 @@ pub async fn list_my_projects(
     Ok(Json(rows))
 }
 
+async fn ensure_project_member(
+    pool: &sqlx::PgPool,
+    project_id: i64,
+    user: &crate::models::user::GitHubUserResponse,
+) -> Result<(), AppError> {
+    let is_member: Option<i32> = crate::db::query_scalar(
+        r#"
+        SELECT 1
+        FROM opentask.project_member pm
+        JOIN opentask.users u ON pm.user_id = u.id
+        WHERE pm.project_id = $1
+          AND (u.gh_id = $2 OR u.gh_username = $3)
+        LIMIT 1;
+        "#,
+    )
+    .bind(project_id)
+    .bind(user.id.to_string())
+    .bind(&user.login)
+    .fetch_optional(pool)
+    .await?;
+
+    if is_member.is_none() {
+        return Err(AppError::NotFound(format!("Project {project_id} not found")));
+    }
+
+    Ok(())
+}
+
 pub async fn get_project(
     State(state): State<AppState>,
+    OptionalCurrentUser(user): OptionalCurrentUser,
     Path(project_id): Path<SafeId>,
 ) -> Result<Json<DatabaseProject>, AppError> {
+    if let Some(ref u) = user {
+        ensure_project_member(&state.pool, project_id.0, u).await?;
+    }
+
     let row = crate::db::query_as::<_, DatabaseProject>(
         r#"
         SELECT id, name, gh_repo_url, description, custom_ai_api_key, api_key, created_at, updated_at
@@ -261,9 +294,14 @@ pub async fn delete_project(
 
 pub async fn get_project_board(
     State(state): State<AppState>,
+    OptionalCurrentUser(user): OptionalCurrentUser,
     Path(project_id): Path<SafeId>,
     Query(query): Query<BoardQuery>,
 ) -> Result<Json<BoardResponse>, AppError> {
+    if let Some(ref u) = user {
+        ensure_project_member(&state.pool, project_id.0, u).await?;
+    }
+
     let mut buckets = crate::db::query_as::<_, DatabaseBucket>(
         r#"
         SELECT id, project_id, name, description, state, is_system_locked, order_idx, NULL::BIGINT as task_count, created_at, updated_at
