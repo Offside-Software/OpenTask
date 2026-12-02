@@ -44,6 +44,45 @@ export const BASE_URL = getBaseUrl();
 
 export const VERCEL_PUBLIC_CLIENT_URL = "https://open-task-five.vercel.app";
 
+export function resolvePublicClientOrigin(): string {
+  if (typeof window !== "undefined") {
+    const override = localStorage.getItem("opentask_api_url")?.trim();
+    if (override) {
+      const normalized = override.replace(/\/+$/, "").replace(/\/api$/, "");
+      if (
+        normalized.includes("localhost") ||
+        normalized.includes("127.0.0.1") ||
+        !normalized.includes("cloudjkt02.com")
+      ) {
+        return normalized;
+      }
+    }
+  }
+
+  const baseUrl = getBaseUrl();
+  if (baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1")) {
+    if (
+      !isTauriEnvironment() &&
+      typeof window !== "undefined" &&
+      window.location.origin.startsWith("http")
+    ) {
+      return window.location.origin;
+    }
+    return baseUrl.replace(/\/+$/, "").replace(/\/api$/, "");
+  }
+
+  if (
+    !isTauriEnvironment() &&
+    typeof window !== "undefined" &&
+    window.location.origin.startsWith("http") &&
+    !window.location.hostname.endsWith("tauri.localhost")
+  ) {
+    return window.location.origin;
+  }
+
+  return VERCEL_PUBLIC_CLIENT_URL;
+}
+
 export function resolveOAuthLoginUrl(): string {
   const baseUrl = getBaseUrl();
   // If running against a local development backend (e.g. localhost:8000)

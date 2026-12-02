@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Clock, CheckCircle2, ArrowRight, Sparkles, AlertTriangle, ExternalLink, Radio, Send, RefreshCw, Monitor, BellOff } from 'lucide-react';
+import { Bell, Clock, CheckCircle2, ArrowRight, Sparkles, AlertTriangle, ExternalLink, Radio, Send, RefreshCw, Monitor, BellOff, CheckCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '../design-system/Badge';
 import { Button } from '../design-system/Button';
@@ -8,14 +8,17 @@ import { useAlerts } from '../controllers/useAlerts';
 import { useProjects } from '../controllers/useProjects';
 import { usePushNotifications } from '../controllers/usePushNotifications';
 import { useAuth } from '../auth/useAuth';
+import { useToast } from '../design-system/Toast';
 import { LoadingScreen } from '../components/ui/LoadingScreen';
+import { openExternalUrl } from '../utils/openExternal';
 import type { Alert } from '../models';
 
 export const NotificationsPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const dbUserId = user?.db_user?.id;
-  const { alerts, loading, loadingMore, hasMore, loadMore, resolveAlert, refetch } = useAlerts({
+  const { alerts, loading, loadingMore, hasMore, loadMore, resolveAlert, resolveAlertsBatch, resolveAllAlerts, refetch } = useAlerts({
     userId: dbUserId,
     includeResolved: true,
     pageSize: 20,
@@ -34,7 +37,10 @@ export const NotificationsPage: React.FC = () => {
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBatchSubmitting, setIsBatchSubmitting] = useState(false);
 
+  const selectAllRef = React.useRef<HTMLInputElement>(null);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -128,6 +134,82 @@ export const NotificationsPage: React.FC = () => {
   };
 
   const displayed = filter === 'unread' ? alerts.filter(a => !a.is_resolved) : alerts;
+  const unreadDisplayed = displayed.filter(a => !a.is_resolved && a.id != null);
+  const allUnreadCount = alerts.filter(a => !a.is_resolved).length;
+  const selectedInViewCount = unreadDisplayed.filter(a => selectedIds.has(String(a.id))).length;
+  const allUnreadSelected = unreadDisplayed.length > 0 && selectedInViewCount === unreadDisplayed.length;
+
+  React.useEffect(() => {
+    const validUnreadIds = new Set(alerts.filter(a => !a.is_resolved && a.id != null).map(a => String(a.id)));
+    setSelectedIds(prev => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach(id => {
+        if (validUnreadIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [alerts]);
+
+  React.useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = selectedInViewCount > 0 && selectedInViewCount < unreadDisplayed.length;
+    }
+  }, [selectedInViewCount, unreadDisplayed.length]);
+
+  const toggleSelectAlert = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = () => {
+    if (unreadDisplayed.length === 0) return;
+    if (allUnreadSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(unreadDisplayed.map(a => String(a.id))));
+    }
+  };
+
+  const handleDismissSelected = async () => {
+    if (selectedIds.size === 0 || isBatchSubmitting) return;
+    setIsBatchSubmitting(true);
+    try {
+      const ids = Array.from(selectedIds);
+      await resolveAlertsBatch(ids);
+      setSelectedIds(new Set());
+      showToast(`Dismissed ${ids.length} notification${ids.length === 1 ? '' : 's'}`, 'success');
+    } catch {
+      showToast('Failed to dismiss selected notifications', 'error');
+    } finally {
+      setIsBatchSubmitting(false);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (allUnreadCount === 0 || isBatchSubmitting) return;
+    setIsBatchSubmitting(true);
+    try {
+      await resolveAllAlerts();
+      setSelectedIds(new Set());
+      showToast('All notifications marked as read', 'success');
+    } catch {
+      showToast('Failed to mark all notifications as read', 'error');
+    } finally {
+      setIsBatchSubmitting(false);
+    }
+  };
 
   return (
     <div className="max-w-[1000px] mx-auto animate-in fade-in duration-200 w-full select-none">
@@ -239,6 +321,67 @@ export const NotificationsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Batch Action & Retention Bar */}
+      {!loading && displayed.length > 0 && (
+        <div className="mb-3 px-4 py-2.5 bg-card border border-border rounded-xl shadow-xs flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <label className="inline-flex items-center gap-2.5 min-h-[32px] cursor-pointer text-xs font-medium text-foreground select-none">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allUnreadSelected}
+                disabled={unreadDisplayed.length === 0 || isBatchSubmitting}
+                onChange={handleToggleSelectAll}
+                className="w-4 h-4 accent-primary rounded cursor-pointer focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-40 disabled:cursor-not-allowed"
+              />
+              <span>
+                {selectedIds.size > 0
+                  ? `${selectedIds.size} selected`
+                  : `Select all unread (${unreadDisplayed.length})`}
+              </span>
+            </label>
+            <span className="hidden sm:inline-block text-[11px] text-muted-foreground border-l border-border pl-3">
+              PR &amp; AI Reviews kept permanently • General alerts expire after 14d
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {selectedIds.size > 0 && (
+              <>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={handleDismissSelected}
+                  disabled={isBatchSubmitting}
+                >
+                  <CheckCircle2 size={13} />
+                  <span>Dismiss ({selectedIds.size})</span>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedIds(new Set())}
+                  disabled={isBatchSubmitting}
+                >
+                  Clear
+                </Button>
+              </>
+            )}
+            {allUnreadCount > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleMarkAllRead}
+                disabled={isBatchSubmitting}
+              >
+                <CheckCheck size={13} />
+                <span>Mark all as read ({allUnreadCount})</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* List */}
       <div className="space-y-3">
         {loading ? (
@@ -259,15 +402,35 @@ export const NotificationsPage: React.FC = () => {
         ) : (
           displayed.map(alert => {
             const colors = getAlertColors(alert.type, alert.severity);
+            const alertId = String(alert.id!);
+            const isSelected = !alert.is_resolved && selectedIds.has(alertId);
+            const isPermanent = alert.type === 'PR_REVIEWED' || Boolean(alert.pr_url);
             return (
               <div
-                key={alert.id!}
-                className={`bg-card border border-border p-4 rounded-xl flex gap-4 items-center hover:border-primary/40 shadow-xs transition-all cursor-pointer group ${alert.is_resolved ? 'opacity-65' : ''}`}
+                key={alertId}
+                className={`bg-card border p-4 rounded-xl flex gap-3.5 items-center hover:border-primary/40 shadow-xs transition-all cursor-pointer group ${
+                  isSelected
+                    ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+                    : 'border-border'
+                } ${alert.is_resolved ? 'opacity-65' : ''}`}
                 onClick={() => {
                   if (!alert.is_resolved) resolveAlert(alert.id!);
                   setSelectedAlert(alert);
                 }}
               >
+                <div
+                  className="flex items-center justify-center shrink-0"
+                  onClick={e => e.stopPropagation()}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    disabled={Boolean(alert.is_resolved) || isBatchSubmitting}
+                    onChange={() => toggleSelectAlert(alertId)}
+                    aria-label={`Select notification ${alert.title}`}
+                    className="w-4 h-4 accent-primary rounded cursor-pointer focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-35 disabled:cursor-not-allowed"
+                  />
+                </div>
                 <div className={`w-10 h-10 rounded-lg border flex items-center justify-center flex-shrink-0 ${colors.icon}`}>
                   {getAlertIcon(alert.type)}
                 </div>
@@ -287,6 +450,11 @@ export const NotificationsPage: React.FC = () => {
                     >
                       {alert.type?.replace('_', ' ')}
                     </Badge>
+                    {isPermanent && (
+                      <span className="px-1.5 py-0.5 bg-primary/10 text-primary text-[10px] rounded font-medium border border-primary/20">
+                        Permanent
+                      </span>
+                    )}
                     {alert.is_resolved && (
                       <span className="px-1.5 py-0.5 bg-muted text-muted-foreground text-[10px] rounded font-medium border border-border">
                         Resolved
@@ -317,7 +485,7 @@ export const NotificationsPage: React.FC = () => {
                       onClick={e => {
                         e.stopPropagation();
                         if (!alert.is_resolved) resolveAlert(alert.id!);
-                        window.open(alert.pr_url, '_blank', 'noopener,noreferrer');
+                        void openExternalUrl(alert.pr_url);
                       }}
                       title="Open GitHub Pull Request in new tab"
                     >
@@ -461,7 +629,7 @@ export const NotificationsPage: React.FC = () => {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        window.open(selectedAlert.pr_url, '_blank', 'noopener,noreferrer');
+                        void openExternalUrl(selectedAlert.pr_url);
                       }}
                     >
                       <ExternalLink size={13} />

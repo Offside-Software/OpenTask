@@ -25,6 +25,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ConfirmModal } from '../modals/ConfirmModal';
 import { NetworkBadge } from '../ui/NetworkBadge';
 import { cn } from '@/lib/utils';
+import { isTauriEnvironment } from '../../services/apiClient';
+import { openExternalUrl } from '../../utils/openExternal';
 
 const NAV_ITEMS = [
   { id: 'dashboard', fullLabel: 'Dashboard', icon: LayoutDashboard },
@@ -325,6 +327,12 @@ export function Sidebar({ onOpenSettings, onOpenFeedback }: SidebarProps) {
               href="https://github.com/Offside-Software/OpenTask/"
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => {
+                if (isTauriEnvironment()) {
+                  e.preventDefault();
+                  void openExternalUrl("https://github.com/Offside-Software/OpenTask/");
+                }
+              }}
               title="OpenTask repository"
               className="h-9 w-full rounded-lg text-sidebar-foreground/75 hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors cursor-pointer flex items-center px-2 text-xs font-medium"
             >

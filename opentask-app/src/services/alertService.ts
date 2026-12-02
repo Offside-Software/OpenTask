@@ -42,6 +42,35 @@ export const alertService = {
     }
   },
 
+  resolveAlertsBatch: async (
+    alertIds: (number | string)[],
+    options?: { resolveAll?: boolean; userId?: number | string }
+  ): Promise<{ status: string; updated: number }> => {
+    const res = await apiFetch<{ status: string; updated: number }>(
+      "/alerts/batch-resolve",
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          alert_ids: alertIds.map((id) => String(id)),
+          resolve_all: Boolean(options?.resolveAll),
+          user_id: options?.userId != null ? String(options.userId) : undefined,
+          is_resolved: true,
+        }),
+      }
+    );
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("opentask:alerts-updated"));
+      try {
+        const channel = new BroadcastChannel("opentask:alerts-channel");
+        channel.postMessage("updated");
+        channel.close();
+      } catch {
+        // Ignore
+      }
+    }
+    return res;
+  },
+
   confirmTasks: async (
     alertId: number | string,
     projectId: number | string,

@@ -71,7 +71,9 @@ export const useAlerts = (
 
         setAlerts(filtered);
         setError(null);
-        pushNotificationService.notifyNewAlerts(data);
+        if (userId && !projectId) {
+          pushNotificationService.notifyNewAlerts(data);
+        }
       } catch {
         setError("Failed to fetch alerts");
       } finally {
@@ -164,11 +166,44 @@ export const useAlerts = (
     await alertService.resolveAlert(id);
     setAlerts((prev) =>
       includeResolved
-        ? prev.map((a) => (a.id === id ? { ...a, is_resolved: true } : a))
-        : prev.filter((a) => a.id !== id),
+        ? prev.map((a) => (String(a.id) === String(id) ? { ...a, is_resolved: true } : a))
+        : prev.filter((a) => String(a.id) !== String(id)),
     );
     notifyAlertsUpdated();
   }, [includeResolved]);
+
+  const resolveAlertsBatch = useCallback(async (ids: (number | string)[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids.map((id) => String(id)));
+    setAlerts((prev) =>
+      includeResolved
+        ? prev.map((a) => (idSet.has(String(a.id)) ? { ...a, is_resolved: true } : a))
+        : prev.filter((a) => !idSet.has(String(a.id))),
+    );
+    try {
+      await alertService.resolveAlertsBatch(ids);
+      notifyAlertsUpdated();
+    } catch (err) {
+      void fetchAlerts(true);
+      throw err;
+    }
+  }, [includeResolved, fetchAlerts]);
+
+  const resolveAllAlerts = useCallback(async () => {
+    if (!userId) return;
+    setAlerts((prev) =>
+      includeResolved
+        ? prev.map((a) => ({ ...a, is_resolved: true }))
+        : [],
+    );
+    try {
+      await alertService.resolveAlertsBatch([], { resolveAll: true, userId });
+      notifyAlertsUpdated();
+    } catch (err) {
+      void fetchAlerts(true);
+      throw err;
+    }
+  }, [includeResolved, userId, fetchAlerts]);
 
   // When includeResolved is true, return full array so the caller can filter.
   // For other callers, preserve existing active-only behavior (filter out resolved alerts).
@@ -184,6 +219,8 @@ export const useAlerts = (
     loadMore,
     error,
     resolveAlert,
+    resolveAlertsBatch,
+    resolveAllAlerts,
     refetch: fetchAlerts,
   };
 };

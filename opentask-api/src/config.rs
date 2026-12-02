@@ -39,6 +39,9 @@ pub struct Config {
     pub vapid_public_key: String,
     pub vapid_private_key: String,
     pub vapid_claim_email: String,
+
+    // Notifications retention
+    pub general_alert_ttl_days: i32,
 }
 
 fn clean_val(v: String) -> String {
@@ -193,6 +196,9 @@ impl Config {
             vapid_claim_email: get_clean_env("VAPID_CLAIM_EMAIL").unwrap_or_else(|| {
                 "mailto:evangelionxyz10@gmail.com".to_string()
             }),
+            general_alert_ttl_days: get_clean_env("ALERT_TTL_DAYS")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(14),
         }
     }
 
