@@ -115,7 +115,7 @@ export const MeetingIntelligenceTab: React.FC<MeetingIntelligenceTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-4">
       <div className="grid grid-cols-5 gap-6">
         <MeetingIntakePanel className="col-span-3" projectId={projectId} members={members} onSubmitted={reload} />
         <MeetingJobsPanel className="col-span-2" jobs={jobs} loading={loading} isRefreshing={isRefreshingHistory} onRefresh={reload} onReview={setReviewJobId} />

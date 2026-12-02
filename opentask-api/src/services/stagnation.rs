@@ -1,4 +1,4 @@
-﻿use chrono::{Duration, Utc};
+use chrono::{Duration, Utc};
 use sqlx::{PgPool, Row};
 
 use crate::config::Config;
@@ -56,6 +56,26 @@ pub async fn run_stagnation_radar(pool: &PgPool, config: &Config) -> Result<(), 
             Some(pid) => pid,
             None => continue,
         };
+
+        // Deduplicate: skip if an unresolved or recent (<72h) STAGNATION alert already exists for this task
+        let already_alerted: bool = crate::db::query_scalar(
+            r#"
+            SELECT EXISTS (
+                SELECT 1 FROM opentask.alerts
+                WHERE context_id = $1
+                  AND type = 'STAGNATION'
+                  AND (is_resolved = FALSE OR created_at > NOW() - INTERVAL '72 hours')
+            );
+            "#,
+        )
+        .bind(task_id)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(false);
+
+        if already_alerted {
+            continue;
+        }
 
         // 3. Nudge developer via Telegram if configured
         if let (Some(assignee_id), Some(bot_token)) = (lead_assignee_id, &config.telegram_bot_token) {
@@ -133,8 +153,8 @@ pub async fn run_stagnation_radar(pool: &PgPool, config: &Config) -> Result<(), 
 
                 let _ = crate::db::query(
                     r#"
-                    INSERT INTO opentask.alerts (id, user_id, context_id, project_id, title, description, type, severity, is_resolved, created_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, 'STAGNATION', 'warning', FALSE, NOW());
+                    INSERT INTO opentask.alerts (id, user_id, context_id, project_id, title, description, type, severity, is_resolved, telegram_sent, created_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, 'STAGNATION', 'warning', FALSE, FALSE, NOW());
                     "#
                 )
                 .bind(alert_id)
@@ -148,6 +168,24 @@ pub async fn run_stagnation_radar(pool: &PgPool, config: &Config) -> Result<(), 
 
                 tracing::info!("Suggested reallocation for Task {task_id}. Alerted PM {pm_user_id}.");
             }
+        } else if let Some(assignee_id) = lead_assignee_id {
+            let alert_id = next_id();
+            let title = format!("Stagnant Task: {task_title}");
+            let desc = format!("Task #{task_id} has had no activity for >48h.");
+            let _ = crate::db::query(
+                r#"
+                INSERT INTO opentask.alerts (id, user_id, context_id, project_id, title, description, type, severity, is_resolved, telegram_sent, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, 'STAGNATION', 'warning', FALSE, TRUE, NOW());
+                "#
+            )
+            .bind(alert_id)
+            .bind(assignee_id)
+            .bind(task_id)
+            .bind(pid)
+            .bind(title)
+            .bind(desc)
+            .execute(pool)
+            .await;
         }
     }
 

@@ -2,6 +2,9 @@ import { apiFetch, isTauriEnvironment } from "./apiClient";
 import type { Alert } from "../models";
 
 export const DESKTOP_PUSH_ENABLED_KEY = "opentask.desktop-notifications-enabled";
+const DESKTOP_SEEN_ALERTS_KEY = "opentask.desktop-seen-alert-ids";
+const MAX_PERSISTED_SEEN_IDS = 300;
+const MAX_ALERT_AGE_MS = 5 * 60 * 1000;
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -21,6 +24,38 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 export const pushNotificationService = {
   dispatchedAlertIds: new Set<string>(),
   hasInitializedAlerts: false,
+  hasHydratedSeenIds: false,
+  sessionStartedAt: Date.now(),
+
+  hydrateSeenAlertIds(): void {
+    if (this.hasHydratedSeenIds || typeof window === "undefined") return;
+    this.hasHydratedSeenIds = true;
+    try {
+      const raw = localStorage.getItem(DESKTOP_SEEN_ALERTS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) {
+          if (id != null) this.dispatchedAlertIds.add(String(id));
+        }
+      }
+    } catch {
+      // Ignore corrupt localStorage entries
+    }
+  },
+
+  persistSeenAlertIds(): void {
+    if (typeof window === "undefined") return;
+    try {
+      const recentIds = Array.from(this.dispatchedAlertIds).slice(-MAX_PERSISTED_SEEN_IDS);
+      if (this.dispatchedAlertIds.size > MAX_PERSISTED_SEEN_IDS) {
+        this.dispatchedAlertIds = new Set(recentIds);
+      }
+      localStorage.setItem(DESKTOP_SEEN_ALERTS_KEY, JSON.stringify(recentIds));
+    } catch {
+      // Ignore storage quota errors
+    }
+  },
 
   isDesktop(): boolean {
     return isTauriEnvironment();
@@ -204,6 +239,8 @@ export const pushNotificationService = {
     if (!this.isDesktop() || !this.isDesktopEnabled()) return;
     if (!alerts || !Array.isArray(alerts)) return;
 
+    this.hydrateSeenAlertIds();
+
     // Seed existing alerts on app startup so we don't bombard the user with historical logs
     if (!this.hasInitializedAlerts) {
       for (const alert of alerts) {
@@ -212,20 +249,41 @@ export const pushNotificationService = {
         }
       }
       this.hasInitializedAlerts = true;
+      this.persistSeenAlertIds();
       return;
     }
 
-    // Dispatch OS notification for newly received unresolved alerts
+    const now = Date.now();
+    let addedSeen = false;
+
+    // Dispatch OS notification ONLY for genuinely new, unresolved alerts created in this session
     for (const alert of alerts) {
-      if (alert.id == null || alert.is_resolved) continue;
+      if (alert.id == null) continue;
       const alertId = String(alert.id);
-      if (!this.dispatchedAlertIds.has(alertId)) {
+      const alreadySeen = this.dispatchedAlertIds.has(alertId);
+      if (!alreadySeen) {
         this.dispatchedAlertIds.add(alertId);
+        addedSeen = true;
+      }
+
+      if (alreadySeen || alert.is_resolved) continue;
+
+      const createdMs = alert.created_at ? Date.parse(alert.created_at) : NaN;
+      const isFresh =
+        Number.isFinite(createdMs) &&
+        createdMs >= this.sessionStartedAt - 30_000 &&
+        now - createdMs <= MAX_ALERT_AGE_MS;
+
+      if (isFresh) {
         void this.sendDesktopAlert(
           alert.title || "🔔 OpenTask Alert",
           alert.description || "You have a new project event alert."
         );
       }
+    }
+
+    if (addedSeen) {
+      this.persistSeenAlertIds();
     }
   },
 

@@ -4,7 +4,7 @@ import { Button } from '../../design-system/Button';
 import { Badge } from '../../design-system/Badge';
 import { Copy, Check, Key, Layers, Sparkles, Cpu } from 'lucide-react';
 import { projectService } from '../../services/projectService';
-import { getBaseUrl } from '../../services/apiClient';
+import { resolvePublicClientOrigin } from '../../services/apiClient';
 import { useToast } from '../../design-system/Toast';
 import { cn } from '@/lib/utils';
 
@@ -47,7 +47,7 @@ export const McpConfigModal: React.FC<McpConfigModalProps> = ({
 
   if (!isOpen) return null;
 
-  const origin = getBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000');
+  const origin = resolvePublicClientOrigin();
   const mcpHttpUrl = `${origin}/api/projects/${projectId}/mcp`;
   const mcpSseUrl = `${origin}/api/projects/${projectId}/mcp/sse`;
   const safeApiKey = apiKey || 'YOUR_PROJECT_API_KEY';
@@ -80,7 +80,7 @@ export const McpConfigModal: React.FC<McpConfigModalProps> = ({
     {
       mcpServers: {
         opentask: {
-          serverUrl: mcpSseUrl,
+          serverUrl: mcpHttpUrl,
           headers: {
             Authorization: `Bearer ${safeApiKey}`,
           },
@@ -231,11 +231,12 @@ export const McpConfigModal: React.FC<McpConfigModalProps> = ({
           {/* Endpoints overview */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="bg-muted/20 border border-border rounded-lg p-3 shadow-xs">
-              <div className="text-[11px] font-medium text-muted-foreground mb-1">
-                HTTP JSON-RPC 2.0 Endpoint
+              <div className="text-[11px] font-medium text-muted-foreground mb-1 flex items-center gap-1.5">
+                <span>HTTP JSON-RPC 2.0 Endpoint</span>
+                <span className="text-[10px] text-primary font-semibold">(Recommended)</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-xs text-foreground truncate select-all">{mcpHttpUrl}</code>
+                <code className="font-mono text-xs text-primary truncate select-all">{mcpHttpUrl}</code>
                 <button
                   type="button"
                   onClick={() => copyToClipboard(mcpHttpUrl, 'HTTP URL')}
@@ -252,7 +253,7 @@ export const McpConfigModal: React.FC<McpConfigModalProps> = ({
                 Server-Sent Events (SSE) Endpoint
               </div>
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-xs text-primary truncate select-all">{mcpSseUrl}</code>
+                <code className="font-mono text-xs text-foreground truncate select-all">{mcpSseUrl}</code>
                 <button
                   type="button"
                   onClick={() => copyToClipboard(mcpSseUrl, 'SSE URL')}
@@ -344,7 +345,7 @@ export const McpConfigModal: React.FC<McpConfigModalProps> = ({
               <div className="mt-2.5 text-xs text-muted-foreground space-y-1">
                 {activeTab === 'antigravity' && (
                   <p>
-                    Add this to your workspace or user Antigravity configuration. Antigravity can immediately browse task backlogs, implement features according to descriptions, and mark tasks complete.
+                    Add this to your workspace or user Antigravity configuration. Uses direct <code className="text-primary font-mono">/mcp</code> HTTP JSON-RPC to avoid SSE proxy buffering delays on startup.
                   </p>
                 )}
                 {activeTab === 'cursor' && (

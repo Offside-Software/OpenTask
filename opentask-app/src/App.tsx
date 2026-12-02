@@ -12,8 +12,10 @@ import { TaskRedirectPage } from "./pages/TaskRedirectPage";
 import { NotFoundPage } from "./pages/NotFound";
 import { SettingsModal } from "./components/modals/SettingsModal";
 import { TelegramLinkPrompt } from "./components/notifications/TelegramLinkPrompt";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ThemeProvider } from "./context/themeContext";
+import { isTauriEnvironment } from "./services/apiClient";
+import { openExternalUrl } from "./utils/openExternal";
 import { FeedbackModal } from "./components/modals/FeedbackModal";
 import { MeetingUploadTray } from "./components/meetings/MeetingUploadTray";
 import { ProjectTabsProvider, useProjectTabs } from "./context/projectTabsContext";
@@ -26,6 +28,36 @@ function AppShell() {
   const { user, isLoading } = useAuth();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+
+    const handleExternalLinkClick = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const anchor = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.hasAttribute("download")) return;
+
+      const rawHref = anchor.getAttribute("href");
+      if (!rawHref || rawHref.startsWith("#")) return;
+
+      try {
+        const resolved = new URL(anchor.href, window.location.href);
+        if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return;
+
+        const isBlank = anchor.getAttribute("target") === "_blank";
+        const isExternalOrigin = resolved.origin !== window.location.origin;
+        if (isBlank || isExternalOrigin) {
+          e.preventDefault();
+          void openExternalUrl(resolved.href);
+        }
+      } catch {
+        // Ignore malformed URLs
+      }
+    };
+
+    document.addEventListener("click", handleExternalLinkClick);
+    return () => document.removeEventListener("click", handleExternalLinkClick);
+  }, []);
 
   return (
     <div className="h-screen w-full bg-background text-foreground flex flex-col overflow-hidden selection:bg-primary/20 transition-colors duration-150 relative">

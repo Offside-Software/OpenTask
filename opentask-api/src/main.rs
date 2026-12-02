@@ -85,6 +85,22 @@ async fn main() -> anyhow::Result<()> {
     // Scheduled 7-day PostgreSQL backup worker (opentask-api/backup)
     services::backup::spawn_backup_worker(config.clone());
 
+    // Periodic TTL cleanup for general notifications (PR & AI Review alerts stay forever)
+    let ttl_pool = pool.clone();
+    let ttl_days = config.general_alert_ttl_days;
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        let mut interval = tokio::time::interval(Duration::from_secs(6 * 3600));
+        loop {
+            interval.tick().await;
+            match services::notifications::cleanup_expired_general_alerts(&ttl_pool, ttl_days).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("[Alerts TTL] Pruned {n} expired general notification(s) older than {ttl_days} days"),
+                Err(e) => tracing::warn!("[Alerts TTL] Cleanup failed: {e}"),
+            }
+        }
+    });
+
     // 6. Setup strict CORS allowlist (Vercel, local Vite dev, Tauri desktop)
     let mut allowed_origins: Vec<HeaderValue> = vec![
         HeaderValue::from_static("https://open-task-five.vercel.app"),

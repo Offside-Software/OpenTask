@@ -173,6 +173,9 @@ pub async fn init_database(pool: &PgPool) -> Result<(), sqlx::Error> {
         ALTER TABLE opentask.alerts ADD COLUMN IF NOT EXISTS telegram_sent BOOLEAN DEFAULT FALSE;
         CREATE INDEX IF NOT EXISTS idx_alerts_user_id ON opentask.alerts(user_id);
         CREATE INDEX IF NOT EXISTS idx_alerts_unsent_tg ON opentask.alerts(telegram_sent, created_at) WHERE telegram_sent = FALSE;
+        CREATE INDEX IF NOT EXISTS idx_alerts_user_created_at ON opentask.alerts(user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_alerts_user_unresolved ON opentask.alerts(user_id, created_at DESC) WHERE is_resolved = FALSE;
+        CREATE INDEX IF NOT EXISTS idx_alerts_created_at_type ON opentask.alerts(created_at, type);
         "#,
     )
     .execute(pool)

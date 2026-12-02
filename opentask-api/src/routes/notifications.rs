@@ -1,4 +1,4 @@
-﻿use axum::{
+use axum::{
     extract::State,
     http::StatusCode,
     routing::{get, post},
@@ -164,10 +164,10 @@ pub async fn test_push(
         r#"
         INSERT INTO opentask.alerts (
             id, user_id, context_id, project_id, title, description,
-            type, severity, suggested_actions, is_resolved, created_at, updated_at
+            type, severity, suggested_actions, is_resolved, telegram_sent, created_at, updated_at
         ) VALUES (
             $1, $2, NULL, NULL, $3, $4,
-            'SYSTEM_TEST', 'info', ARRAY['Acknowledge'], FALSE, NOW(), NOW()
+            'SYSTEM_TEST', 'info', ARRAY['Acknowledge'], FALSE, TRUE, NOW(), NOW()
         );
         "#
     )

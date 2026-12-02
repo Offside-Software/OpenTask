@@ -1,4 +1,4 @@
-﻿use std::collections::HashMap;
+use std::collections::HashMap;
 use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 use base64ct::{Base64UrlUnpadded, Encoding as _};
@@ -566,4 +566,34 @@ pub async fn notify_pr_reviewed(
         let tg_fut = send_telegram_alert(pool, config, uid, &alert_title, &body, &direct_url, task_id, Some(alert_id), false);
         let _ = tokio::join!(db_fut, push_fut, tg_fut);
     }
+}
+
+/// Delete expired general notifications older than `ttl_days` while preserving
+/// Pull Request & AI Review notifications forever and keeping active DRAFTS_READY alerts.
+pub async fn cleanup_expired_general_alerts(pool: &PgPool, ttl_days: i32) -> Result<u64, sqlx::Error> {
+    if ttl_days <= 0 {
+        return Ok(0);
+    }
+
+    let res = crate::db::query(
+        r#"
+        DELETE FROM opentask.alerts a
+        WHERE a.created_at < NOW() - make_interval(days => $1)
+          AND NOT (
+              a.type = 'PR_REVIEWED'
+              OR a.type ILIKE 'PR_%'
+              OR a.type ILIKE '%AI_REVIEW%'
+              OR (a.pr_url IS NOT NULL AND BTRIM(a.pr_url) <> '')
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM opentask.meeting_jobs j
+              WHERE j.alert_id = a.id AND j.status = 'DRAFTS_READY'
+          );
+        "#,
+    )
+    .bind(ttl_days)
+    .execute(pool)
+    .await?;
+
+    Ok(res.rows_affected())
 }

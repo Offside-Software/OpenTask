@@ -73,11 +73,17 @@ Add to your project or global `mcp_config.json`:
 {
   "mcpServers": {
     "opentask": {
-      "serverUrl": "https://<YOUR_OPENTASK_DOMAIN>/api/projects/<PROJECT_ID>/mcp/sse?key=<PROJECT_API_KEY>"
+      "serverUrl": "https://<YOUR_OPENTASK_DOMAIN>/api/projects/<PROJECT_ID>/mcp",
+      "headers": {
+        "Authorization": "Bearer <PROJECT_API_KEY>"
+      }
     }
   }
 }
 ```
+
+> [!TIP]
+> Use `/mcp` (HTTP JSON-RPC) rather than `/mcp/sse` in `serverUrl` to avoid ~2-minute SSE stream buffering delays behind reverse proxies like Vercel on startup.
 
 ### Cursor IDE
 Place in `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (workspace):

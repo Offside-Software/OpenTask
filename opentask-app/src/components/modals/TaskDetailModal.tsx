@@ -614,14 +614,14 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     const finalType = serializeTaskTypes(selectedTypes) || 'OTHER';
     const updatePayload: Partial<Task> = {
       title: title.trim(),
-      description: description.trim() || undefined,
+      description: description.trim(),
       type: finalType,
       weight: Number(weight),
       bucket_id: bucketId || undefined,
       assignee_ids: assigneeIds,
       lead_assignee_id: assigneeIds.length > 0 ? assigneeIds[0] : null,
-      branch_name: branchName.trim() || undefined,
-      repo_url: repoUrl.trim() || undefined,
+      branch_name: branchName.trim(),
+      repo_url: repoUrl.trim(),
       attachments: attachments,
       diagram_ids: diagramIds,
       start_date: startDate ? new Date(startDate).toISOString() : null,

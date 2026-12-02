@@ -898,7 +898,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsProps> = ({ projectId, o
     }
 
     return (
-        <div className={`animate-in fade-in duration-200 flex flex-col max-w-[1600px] mx-auto w-full select-none ${(activeTab === 'Tasks' || activeTab === 'Diagrams') ? 'flex-1 min-h-0' : 'h-full'}`}>
+        <div className={`animate-in fade-in duration-200 flex flex-col max-w-[1600px] mx-auto w-full select-none ${(activeTab === 'Tasks' || activeTab === 'Diagrams') ? 'flex-1 min-h-0' : 'shrink-0 pb-10'}`}>
             {/* Header */}
             <div className="flex items-center gap-3.5 mb-4 shrink-0">
                 <button
@@ -1399,7 +1399,7 @@ export const ProjectDetailsPage: React.FC<ProjectDetailsProps> = ({ projectId, o
 
                 {/* MoM & Meetings */}
                 {activeTab === 'MoM & Meetings' && (
-                    <div className="space-y-6">
+                    <div className="space-y-6 pb-6">
                         <MeetingIntelligenceTab
                             projectId={projectId}
                             members={members}
